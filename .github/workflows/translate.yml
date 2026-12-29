@@ -11,9 +11,15 @@ on:
         required: false
         default: ''
       limit:
-        description: At most this many articles (empty = no limit)
+        description: At most this many articles (empty or 0 = no limit)
         required: false
         default: ''
+      tpm:
+        # The script's own default, 4,000, leaves half of Groq's minute to the
+        # site's chat. This job has no Groq key, so it has nothing to share.
+        description: Tokens a minute it may spend (0 = no budget, one request at a time)
+        required: false
+        default: '0'
       dry_run:
         description: Only say what it would send; no model is called and nothing is written
         type: boolean
@@ -29,6 +35,9 @@ concurrency:
   # being written would make that translation stale the moment it is saved.
   group: ingest
   cancel-in-progress: false
+  # Every waiting run keeps its turn. By default a newer one cancels it, and
+  # a second translation would drop the weekly ingest queued behind the first.
+  queue: max
 
 jobs:
   translate:
@@ -58,13 +67,17 @@ jobs:
           CLAUDE_CLI_API_KEY: ${{ secrets.CLAUDE_CLI_API_KEY }}
           GOOGLE_GENERATIVE_AI_API_KEY: ${{ secrets.GOOGLE_GENERATIVE_AI_API_KEY }}
           # Inputs reach the shell as environment variables, never as text
-          # spliced into the script (see ingest.yml).
+          # spliced into the script. And the script is started with `pnpm exec`:
+          # `pnpm translate:es` builds a second shell command line out of its
+          # arguments, where a `$(…)` in one of them would run.
           SLUGS: ${{ inputs.slugs }}
           LIMIT: ${{ inputs.limit }}
+          TPM: ${{ inputs.tpm }}
           DRY_RUN: ${{ inputs.dry_run }}
         run: |
           args=(--neon)
           if [ -n "$SLUGS" ]; then args+=("--slugs=$SLUGS"); fi
           if [ -n "$LIMIT" ]; then args+=("--limit=$LIMIT"); fi
+          if [ -n "$TPM" ]; then args+=("--tpm=$TPM"); fi
           if [ "$DRY_RUN" != "false" ]; then args+=(--dry-run); fi
-          pnpm translate:es "${args[@]}"
+          pnpm exec tsx scripts/translate-corpus.ts "${args[@]}"

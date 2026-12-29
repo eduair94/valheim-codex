@@ -139,7 +139,7 @@ const handle = await openDatabase(args, { writes: !dryRun });
 try {
   if (args.has('rebuild')) await rebuild();
   else {
-    await translateQueue(handle.db, {
+    const { stopped } = await translateQueue(handle.db, {
       lang,
       limit,
       maxStrings,
@@ -148,6 +148,9 @@ try {
       slugs,
       dryRun,
     });
+    // The log says why. The exit code is for whoever does not read it: a run
+    // on Actions that a refused key stopped at once used to look like a success.
+    if (stopped) process.exitCode = 1;
   }
 } finally {
   await handle.close();
