@@ -1,4 +1,6 @@
+import { generateText, Output } from 'ai';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { z } from 'zod';
 import { claude, claudeModelIds, TESTED_CLAUDE_MODELS } from '@/lib/rag/claude';
 import { answerCandidates, resetProviders, rewriteCandidates } from '@/lib/rag/provider';
 
@@ -75,5 +77,27 @@ describe('Claude in the chain', () => {
     rewriteCandidates();
     await vi.waitFor(() => expect(fetched).toHaveBeenCalled());
     expect(rewriteCandidates().map((c) => c.name)).toEqual([`claude/${TESTED_CLAUDE_MODELS.haiku}`]);
+  });
+
+  it('sends the schema natively and no temperature, which current models refuse', async () => {
+    vi.stubEnv('CLAUDE_CLI_API_KEY', 'test-key');
+    const bodies: Record<string, unknown>[] = [];
+    vi.stubGlobal('fetch', async (url: string | URL | Request, init?: RequestInit) => {
+      if (String(url).includes('/models?')) return Response.json({ data: [] });
+      expect(String(url)).toBe('https://claude-api.checkleaked.com/v1/messages');
+      bodies.push(JSON.parse(String(init?.body)) as Record<string, unknown>);
+      return Response.json({ type: 'error', error: { type: 'invalid_request_error', message: 'offline' } }, { status: 400 });
+    });
+    await generateText({
+      model: rewriteCandidates()[0]!.model,
+      prompt: 'x',
+      temperature: 0,
+      maxRetries: 0,
+      output: Output.object({ schema: z.object({ queries: z.array(z.string()) }) }),
+    }).catch(() => {});
+    expect(bodies).toHaveLength(1);
+    expect(bodies[0]).not.toHaveProperty('temperature');
+    expect(bodies[0]).not.toHaveProperty('tool_choice');
+    expect(JSON.stringify(bodies[0])).toContain('json_schema');
   });
 });

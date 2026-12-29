@@ -4,7 +4,7 @@ import { createOpenRouter } from '@openrouter/ai-sdk-provider';
 import { createXai } from '@ai-sdk/xai';
 import { defaultSettingsMiddleware, wrapLanguageModel, type LanguageModel } from 'ai';
 import { isTripped } from './circuit';
-import { claude, claudeModelIds, resetClaudeProvider } from './claude';
+import { claude, claudeModelIds, forClaude, resetClaudeProvider } from './claude';
 import { gemini, resolveApiKey as resolveGeminiKey } from './gemini';
 import {
   ANSWER_MODEL,
@@ -104,7 +104,7 @@ function candidates(
   const cl = claude();
   if (cl) {
     for (const id of claudeModelIds(claudeModel)) {
-      list.push({ name: `claude/${id}`, model: capped(cl(id), maxOutputTokens) });
+      list.push({ name: `claude/${id}`, model: capped(forClaude(cl(id)), maxOutputTokens) });
     }
   }
 
