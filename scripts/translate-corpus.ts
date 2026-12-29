@@ -10,6 +10,7 @@ import {
   saveTranslationWork,
 } from '../src/lib/wiki/translate-store';
 import { COMMON_FLAGS, openDatabase, PACE_FLAGS, parseArgs, QUEUE_FLAGS, runPace, scriptHolder } from './translate-cli';
+import { fixNames } from './translate-names';
 import { translateQueue } from './translate-queue';
 
 /**
@@ -22,6 +23,7 @@ import { translateQueue } from './translate-queue';
  *   pnpm translate:es --limit 20              # at most twenty articles
  *   pnpm translate:es --max-strings 600       # leave longer articles for later
  *   pnpm translate:es --rebuild               # no model: recover memories, merge doubled headings
+ *   pnpm translate:es --fix-names             # ask again where a biome or station is not called by its fixed name
  *
  * Also: --lang (es), --order smallest|largest (smallest), --tpm (tokens a
  * minute, 4,000; 0 for no budget), --rpm (requests a minute; none by
@@ -107,7 +109,7 @@ import { translateQueue } from './translate-queue';
 const USAGE =
   'pnpm translate:es [--dry-run] [--priority | --slugs a,b] [--limit N] [--max-strings N]\n' +
   '                  [--order smallest|largest] [--tpm N] [--rpm N] [--batch N] [--chunk N] [--concurrency N]\n' +
-  '                  [--lang es] [--rebuild] [--pglite <dir> | --neon]';
+  '                  [--lang es] [--rebuild | --fix-names] [--pglite <dir> | --neon]';
 
 const args = parseArgs(
   process.argv.slice(2),
@@ -117,6 +119,7 @@ const args = parseArgs(
     ...PACE_FLAGS,
     'dry-run': { type: 'boolean' },
     rebuild: { type: 'boolean' },
+    'fix-names': { type: 'boolean' },
   },
   USAGE,
 );
@@ -139,15 +142,9 @@ const handle = await openDatabase(args, { writes: !dryRun });
 try {
   if (args.has('rebuild')) await rebuild();
   else {
-    const { stopped } = await translateQueue(handle.db, {
-      lang,
-      limit,
-      maxStrings,
-      ...pace,
-      order,
-      slugs,
-      dryRun,
-    });
+    const { stopped } = args.has('fix-names')
+      ? await fixNames(handle.db, { lang, limit, ...pace, slugs, dryRun })
+      : await translateQueue(handle.db, { lang, limit, maxStrings, ...pace, order, slugs, dryRun });
     // The log says why. The exit code is for whoever does not read it: a run
     // on Actions that a refused key stopped at once used to look like a success.
     if (stopped) process.exitCode = 1;

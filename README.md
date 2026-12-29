@@ -381,6 +381,7 @@ the app.
 | `pnpm ingest --recipes` | Read the recipes of pages that lack current ones and rebuild the recipe graph; no article, translation or vector is touched |
 | `pnpm translate:es --priority` | Translate 30 key pages (biomes, bosses, stations, hubs) into Spanish (`--dry-run`, `--slugs`, `--max-strings`, `--tpm` …) |
 | `gh workflow run translate.yml -f slugs=meadows,forge -f dry_run=false` | The same against production, on Actions with the repository's secrets; without `dry_run=false` it only says what it would send |
+| `pnpm translate:es --fix-names` | Ask again for stored translations that call a biome or a station something other than its fixed name (`src/lib/i18n/terms.ts`); the old text stays until a better one arrives |
 | `pnpm translate:es --rebuild` | Re-derive stored translations from their memory; no model calls |
 | `pnpm db:app-role` | Create or rotate the least-privilege `valheim_app` role |
 | `pnpm eval` | Retrieval quality: recall@5 over `tests/eval/golden.jsonl` |

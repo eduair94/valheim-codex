@@ -5,6 +5,7 @@ import { AllProvidersFailedError, isBadReply, ResponseTimeoutError, withFallback
 import { rewriteCandidates, type Candidate } from '@/lib/rag/provider';
 import { describeError, logWarn } from '@/lib/log';
 import type { ArticleBlock, ArticleDoc, ArticleImage, ArticleInfobox } from './article-types';
+import { namesIn, type NameList } from './fixed-names';
 
 /**
  * Translates an article by translating its strings, never its structure.
@@ -644,6 +645,9 @@ const INSTRUCTIONS = [
   '  original wiki or in a game running in English.',
   '    "Iron Sword" -> "Espada de hierro (Iron Sword)", then "Espada de hierro"',
   '    "Black Forest" -> "Bosque negro (Black Forest)"',
+  '- When a list of names to use comes before the strings, those are the names',
+  '  the rest of the wiki uses: write them exactly so, changing only number and',
+  '  capitals to fit the sentence. Skip one where the word is not that name.',
   '- Field labels are not names: translate them plainly, with no English.',
   '    "Crafting Materials" -> "Materiales de fabricación"',
   '- Never change a number, a unit, a percentage or an ID. A string that is',
@@ -798,11 +802,13 @@ export function maxReplyTokens(batch: readonly string[]): number {
 const PROMPT_CHARS_PER_TOKEN = 2;
 
 /** What a model is asked for one batch, after the instructions. */
-function promptFor(batch: readonly string[], lang: string): string {
+function promptFor(batch: readonly string[], lang: string, known?: NameList): string {
   // One line per string whatever it contains: a table cell with a line
   // break in it would otherwise read as two entries and shift the count.
   const numbered = batch.map((s, n) => `${n + 1}. ${JSON.stringify(s)}`).join('\n');
-  return `Target language: ${lang}\n\nTranslate these ${batch.length} strings:\n\n${numbered}`;
+  const names = namesIn(batch, lang, known).map(([english, name]) => `- ${english}: ${name}`);
+  const list = names.length > 0 ? `Names to use:\n${names.join('\n')}\n\n` : '';
+  return `Target language: ${lang}\n\n${list}Translate these ${batch.length} strings:\n\n${numbered}`;
 }
 
 /**
@@ -813,8 +819,8 @@ function promptFor(batch: readonly string[], lang: string): string {
  * "Failed to validate JSON"), which was written and counted but reports no
  * usage.
  */
-export function estimateTokens(batch: readonly string[], lang: string): number {
-  const prompt = INSTRUCTIONS.length + promptFor(batch, lang).length;
+export function estimateTokens(batch: readonly string[], lang: string, known?: NameList): number {
+  const prompt = INSTRUCTIONS.length + promptFor(batch, lang, known).length;
   return Math.ceil(prompt / PROMPT_CHARS_PER_TOKEN) + maxReplyTokens(batch);
 }
 
@@ -990,6 +996,11 @@ export type TranslateOptions = {
    * given none counts its own.
    */
   silence?: Silence;
+  /**
+   * Names the wiki already has in the target language, on top of the fixed
+   * ones every request carries (`namesIn`).
+   */
+  names?: NameList;
   /** The model chain; the operator's rewrite chain unless a test supplies one. */
   candidates?: () => Candidate[];
   now?: () => number;
@@ -1266,6 +1277,7 @@ export async function translateStrings(
     signal,
     requestTimeoutMs = 60_000,
     noAnswerWaitMs = 0,
+    names,
     candidates = rewriteCandidates,
     now = Date.now,
     sleep = defaultSleep,
@@ -1372,7 +1384,7 @@ export async function translateStrings(
      * What a call that was paid for and says nothing of it is taken to have
      * cost, and what this request's turn claims until it ends.
      */
-    const unreported = estimateTokens(batch, lang);
+    const unreported = estimateTokens(batch, lang, names);
     // Before every request, the halves of a halved batch included.
     if (!(await turn(batch.length, unreported))) return 'skipped';
     // Sent after every wait set so far (`turn`): with a request still
@@ -1393,7 +1405,7 @@ export async function translateStrings(
             abortSignal: attempt.abortSignal,
             output: Output.object({ schema }),
             instructions: INSTRUCTIONS,
-            prompt: promptFor(batch, lang),
+            prompt: promptFor(batch, lang, names),
             temperature: 0,
             maxOutputTokens: maxReplyTokens(batch),
           }).then(
