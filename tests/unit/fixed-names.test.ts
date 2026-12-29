@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { breaksFixedNames, nameFromTitle, namesIn, offListStrings } from '@/lib/wiki/fixed-names';
+import { breaksFixedNames, nameFromTitle, namesIn, offListStrings, withoutNewGlosses } from '@/lib/wiki/fixed-names';
 
 describe('namesIn', () => {
   it('lists the biomes and stations a batch mentions, and only those', () => {
@@ -72,6 +72,15 @@ describe('breaksFixedNames', () => {
       ['Swamp', 'Pantano'],
     ]);
     expect(offListStrings(memory)).toEqual(new Set(['Forge']));
+  });
+});
+
+describe('withoutNewGlosses', () => {
+  it('drops the English in brackets the older translation did not have', () => {
+    const english = 'In the Mistlands (level 2)';
+    const again = 'En las Tierras brumosas (Mistlands) (level 2) (nota)';
+    expect(withoutNewGlosses(english, again, 'En las Mistlands')).toBe('En las Tierras brumosas (level 2) (nota)');
+    expect(withoutNewGlosses(english, again, 'En la Niebla (Mistlands)')).toBe(again);
   });
 });
 

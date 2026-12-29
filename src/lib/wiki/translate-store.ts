@@ -786,19 +786,27 @@ export async function listTranslationsWithoutMemory(db: Db, lang: string): Promi
   return rows.map((row) => row.slug);
 }
 
-/** The articles already translated, with their title in both languages. */
+/**
+ * The articles already translated, with their title in both languages. A page
+ * can be shown with its title still in English; that is no translation, unless
+ * the memory says the name stays as it is ("Hildir").
+ */
 export async function listTranslatedTitles(
   db: Db,
   lang: string,
 ): Promise<{ slug: string; title: string; translated: string }[]> {
-  return rawQuery<{ slug: string; title: string; translated: string }>(
-    db,
-    sql`
-      SELECT a.slug, a.title, t.title AS translated
-      FROM articles a
-      JOIN article_translations t ON t.page_key = a.page_key AND t.lang = ${lang}
-      ORDER BY a.slug
-    `,
+  return withSchema((f) =>
+    rawQuery<{ slug: string; title: string; translated: string }>(
+      db,
+      sql`
+        SELECT a.slug, a.title, t.title AS translated
+        FROM articles a
+        JOIN article_translations t ON t.page_key = a.page_key AND t.lang = ${lang}
+        ${f.memory ? sql`LEFT JOIN article_translation_memory m ON m.page_key = a.page_key AND m.lang = ${lang}` : sql.empty()}
+        WHERE t.title <> a.title ${f.memory ? sql`OR m.entries->>a.title = t.title` : sql.empty()}
+        ORDER BY a.slug
+      `,
+    ),
   );
 }
 

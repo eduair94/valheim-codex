@@ -9,7 +9,7 @@ import { applyMemory, extractStrings } from '@/lib/wiki/translate';
 import { acquireLease, loadTranslationJob, resetMemoryTableState, saveTranslationWork } from '@/lib/wiki/translate-store';
 import type * as Provider from '@/lib/rag/provider';
 import { fixNames } from '../../scripts/translate-names';
-import { translateQueue, type QueueRun } from '../../scripts/translate-queue';
+import { titleNames, translateQueue, type QueueRun } from '../../scripts/translate-queue';
 import { createTestDb } from '../helpers/db';
 import { mockTranslator, refusal, unavailable } from '../helpers/mock-translator';
 
@@ -477,6 +477,18 @@ async function seedTranslated(slug: string, texts: string[], translations: Recor
 const fix = (mock: ReturnType<typeof mockTranslator>, extra: Partial<QueueRun> = {}) =>
   fixNames(handle.db, { ...RUN, translate: { candidates: mock.candidates }, log: (line) => lines.push(line), ...extra });
 
+/** The prompt of every request, as it was sent. */
+function recordPrompts(mock: ReturnType<typeof mockTranslator>): string[] {
+  const prompts: string[] = [];
+  const model = mock.candidate.model as unknown as { doGenerate: (o: { prompt: unknown }) => Promise<unknown> };
+  const generate = model.doGenerate;
+  model.doGenerate = (options) => {
+    prompts.push(JSON.stringify(options.prompt));
+    return generate(options);
+  };
+  return prompts;
+}
+
 const memoryOf = async (slug: string) => Object.fromEntries((await loadTranslationJob(handle.db, slug, 'es'))!.memory ?? []);
 
 describe('fixNames (pnpm translate:es --fix-names)', () => {
@@ -513,6 +525,46 @@ describe('fixNames (pnpm translate:es --fix-names)', () => {
     expect(JSON.stringify((await shown('boar'))!.doc)).toContain('Tierras nubladas');
   });
 
+  it('says what the other names in the string are, and adds no brackets', async () => {
+    const mention = 'A Boar in the Mistlands.';
+    await seedTranslated('Boar', ['An animal.'], { Boar: 'Jabalí', 'An animal.': 'Un animal.' });
+    await seedTranslated('mist', [mention, 'Fog.'], { mist: 'Niebla', [mention]: 'Un jabalí en la bruma.', 'Fog.': 'Niebla.' });
+
+    const mock = mockTranslator(() => ['Un jabalí (Boar) en las Tierras brumosas (Mistlands).']);
+    const prompts = recordPrompts(mock);
+    expect(await fix(mock)).toMatchObject({ strings: 1 });
+    expect(prompts[0]).toContain('- Boar: Jabalí\\n');
+    expect((await memoryOf('mist'))[mention]).toBe('Un jabalí en las Tierras brumosas.');
+  });
+
+  it('leaves an article a re-index changed to the queue', async () => {
+    await seedTranslated('boar', ['In the Mistlands.', 'Eats berries.'], OLD);
+    await handle.db.execute(sql`UPDATE articles SET updated_at = now() + interval '1 minute' WHERE slug = 'boar'`);
+
+    const mock = mockTranslator(() => ['En las Tierras brumosas.']);
+    expect(await fix(mock)).toMatchObject({ articles: 0, strings: 0 });
+    expect(mock.calls).toEqual([]);
+    expect(await shown('boar')).toMatchObject({ stale: true });
+    expect(await memoryOf('boar')).toEqual(OLD);
+  });
+
+  it('saves after every round, and lets the work of whoever took the article stand', async () => {
+    const texts = { 'In the Swamp.': 'En la marisma.', 'In the Mistlands.': 'En la niebla.' };
+    await seedTranslated('boar', Object.keys(texts), { boar: 'Jabalí', ...texts });
+
+    const mock = mockTranslator(async (strings, call) => {
+      if (call === 1) {
+        // The first round is stored by now; then someone else takes the article.
+        expect((await memoryOf('boar'))['In the Swamp.']).toBe('En el Pantano.');
+        await handle.db.execute(sql`UPDATE article_translation_memory SET lease_holder = 'site'`);
+      }
+      return strings.map((s) => (s.includes('Swamp') ? 'En el Pantano.' : 'En las Tierras brumosas.'));
+    });
+    expect(await fix(mock, { chunk: 1 })).toMatchObject({ articles: 1, strings: 1, kept: 1 });
+    expect((await memoryOf('boar'))['In the Mistlands.']).toBe('En la niebla.');
+    expect(lines.some((line) => line.includes('el sitio tomó el artículo'))).toBe(true);
+  });
+
   it('writes and asks nothing in a dry run', async () => {
     await seedTranslated('boar', ['In the Mistlands.', 'Eats berries.'], OLD);
     const mock = mockTranslator();
@@ -523,20 +575,19 @@ describe('fixNames (pnpm translate:es --fix-names)', () => {
 });
 
 describe('the names a queue run carries', () => {
+  it('takes no name from a title still in English, unless it stays that way', async () => {
+    await seedTranslated('Boar', ['A.', 'B.'], { 'A.': 'Á.', 'B.': 'Bé.' });
+    await seedTranslated('Hildir', ['C.'], { Hildir: 'Hildir', 'C.': 'Cé.' });
+    expect([...(await titleNames(handle.db, 'es'))]).toEqual([['Hildir', 'Hildir']]);
+  });
+
   it('sends the titles already translated, the ones of this run included', async () => {
     await seedTranslated('Boar', ['An animal.'], { Boar: 'Jabalí (Boar)', 'An animal.': 'Un animal.' });
     await seed('Troll', ['Big.']);
     await seed('Greydwarf', ['Fears a Troll and a Boar.']);
 
-    const prompts: string[] = [];
     const mock = mockTranslator();
-    const candidate = mock.candidate;
-    const model = candidate.model as unknown as { doGenerate: (o: { prompt: unknown }) => Promise<unknown> };
-    const generate = model.doGenerate;
-    model.doGenerate = (options) => {
-      prompts.push(JSON.stringify(options.prompt));
-      return generate(options);
-    };
+    const prompts = recordPrompts(mock);
     await run(mock, { slugs: ['Troll', 'Greydwarf'] });
 
     expect(prompts[1]).toContain('- Boar: Jabalí\\n');

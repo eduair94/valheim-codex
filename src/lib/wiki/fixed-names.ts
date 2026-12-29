@@ -119,6 +119,18 @@ export function offListStrings(memory: TranslationMemory): Set<string> {
   return new Set([...memory].filter(([english, translation]) => breaksFixedNames(english, translation)).map(([s]) => s));
 }
 
+/**
+ * A new translation without the English in brackets its older version did not
+ * have. A string asked for again on its own reads as a first mention, and
+ * would gloss a name in the middle of an article that already did.
+ */
+export function withoutNewGlosses(english: string, translation: string, old: string): string {
+  return translation.replace(/ \(([^()]+)\)/g, (gloss, inside: string) => {
+    const isName = english.toLowerCase().includes(inside.toLowerCase());
+    return isName && !english.includes(gloss.trim()) && !old.includes(gloss.trim()) ? '' : gloss;
+  });
+}
+
 /** A translated title as a name: without the English the translator leaves in brackets on a first mention. */
 export function nameFromTitle(english: string, translated: string): string {
   const gloss = ` (${english})`;
