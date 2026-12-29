@@ -818,5 +818,5 @@ export async function listMemories(db: Db, lang: string): Promise<{ slug: string
         )
       : Promise.resolve([]),
   );
-  return rows.map((row) => ({ slug: row.slug, memory: parseMemory(row.entries) }));
+  return rows.map((row) => ({ slug: row.slug, memory: parseMemory(row.entries) ?? new Map() }));
 }

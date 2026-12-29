@@ -477,7 +477,7 @@ async function seedTranslated(slug: string, texts: string[], translations: Recor
 const fix = (mock: ReturnType<typeof mockTranslator>, extra: Partial<QueueRun> = {}) =>
   fixNames(handle.db, { ...RUN, translate: { candidates: mock.candidates }, log: (line) => lines.push(line), ...extra });
 
-const memoryOf = async (slug: string) => Object.fromEntries((await loadTranslationJob(handle.db, slug, 'es'))!.memory);
+const memoryOf = async (slug: string) => Object.fromEntries((await loadTranslationJob(handle.db, slug, 'es'))!.memory ?? []);
 
 describe('fixNames (pnpm translate:es --fix-names)', () => {
   const OLD = { boar: 'Jabalí', 'In the Mistlands.': 'En las Tierras nubladas.', 'Eats berries.': 'Come bayas.' };
