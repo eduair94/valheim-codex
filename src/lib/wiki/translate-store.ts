@@ -785,3 +785,46 @@ export async function listTranslationsWithoutMemory(db: Db, lang: string): Promi
   );
   return rows.map((row) => row.slug);
 }
+
+/**
+ * The articles already translated, with their title in both languages. A page
+ * can be shown with its title still in English; that is no translation, unless
+ * the memory says the name stays as it is ("Hildir").
+ */
+export async function listTranslatedTitles(
+  db: Db,
+  lang: string,
+): Promise<{ slug: string; title: string; translated: string }[]> {
+  return withSchema((f) =>
+    rawQuery<{ slug: string; title: string; translated: string }>(
+      db,
+      sql`
+        SELECT a.slug, a.title, t.title AS translated
+        FROM articles a
+        JOIN article_translations t ON t.page_key = a.page_key AND t.lang = ${lang}
+        ${f.memory ? sql`LEFT JOIN article_translation_memory m ON m.page_key = a.page_key AND m.lang = ${lang}` : sql.empty()}
+        WHERE t.title <> a.title ${f.memory ? sql`OR m.entries->>a.title = t.title` : sql.empty()}
+        ORDER BY a.slug
+      `,
+    ),
+  );
+}
+
+/** Every article with a translation memory, and that memory. */
+export async function listMemories(db: Db, lang: string): Promise<{ slug: string; memory: TranslationMemory }[]> {
+  const rows = await withSchema((f) =>
+    f.memory
+      ? rawQuery<{ slug: string; entries: unknown }>(
+          db,
+          sql`
+            SELECT a.slug, m.entries
+            FROM articles a
+            JOIN article_translation_memory m ON m.page_key = a.page_key AND m.lang = ${lang}
+            WHERE m.entries <> '{}'::jsonb
+            ORDER BY a.slug
+          `,
+        )
+      : Promise.resolve([]),
+  );
+  return rows.map((row) => ({ slug: row.slug, memory: parseMemory(row.entries) ?? new Map() }));
+}

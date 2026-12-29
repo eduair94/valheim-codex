@@ -20,6 +20,11 @@ on:
         description: Tokens a minute it may spend (0 = no budget, one request at a time)
         required: false
         default: '0'
+      fix_names:
+        description: Instead of the queue, ask again for stored translations that do not use a biome's or station's fixed name
+        type: boolean
+        required: false
+        default: false
       dry_run:
         description: Only say what it would send; no model is called and nothing is written
         type: boolean
@@ -73,11 +78,13 @@ jobs:
           SLUGS: ${{ inputs.slugs }}
           LIMIT: ${{ inputs.limit }}
           TPM: ${{ inputs.tpm }}
+          FIX_NAMES: ${{ inputs.fix_names }}
           DRY_RUN: ${{ inputs.dry_run }}
         run: |
           args=(--neon)
           if [ -n "$SLUGS" ]; then args+=("--slugs=$SLUGS"); fi
           if [ -n "$LIMIT" ]; then args+=("--limit=$LIMIT"); fi
           if [ -n "$TPM" ]; then args+=("--tpm=$TPM"); fi
+          if [ "$FIX_NAMES" = "true" ]; then args+=(--fix-names); fi
           if [ "$DRY_RUN" != "false" ]; then args+=(--dry-run); fi
           pnpm exec tsx scripts/translate-corpus.ts "${args[@]}"

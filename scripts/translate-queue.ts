@@ -1,4 +1,5 @@
 import type { Db } from '../src/lib/db/create-db';
+import { breaksFixedNames, nameFromTitle, type NameList } from '../src/lib/wiki/fixed-names';
 import {
   applyMemory,
   captionsOf,
@@ -16,6 +17,7 @@ import {
   type TranslateOptions,
 } from '../src/lib/wiki/translate';
 import {
+  listTranslatedTitles,
   listTranslationQueue,
   loadTranslationJob,
   releaseLease,
@@ -96,10 +98,10 @@ type Acquired = Extract<Lease, { kind: 'acquired' }>;
  * for an "overloaded" spell to pass; two requests in a row with no answer, a
  * minute apart, are an outage rather than one busy minute.
  */
-const NO_ANSWER_WAIT_MS = 60_000;
+export const NO_ANSWER_WAIT_MS = 60_000;
 
 /** Why a run stopped, for the person who has to decide what to do next. */
-const STOPPED: Record<StopReason, (slug: string) => string> = {
+export const STOPPED: Record<StopReason, (slug: string) => string> = {
   exhausted: (slug) =>
     `Se detuvo en "${slug}": ningún proveedor tenía presupuesto, o ninguno aceptó su clave.\n` +
     'Si las claves están bien, volvé a correrlo cuando los cupos se renueven; retoma donde quedó, cadena por cadena.',
@@ -116,6 +118,22 @@ const STOPPED: Record<StopReason, (slug: string) => string> = {
     'Algo más está gastando el mismo cupo, seguramente el chat del sitio. Volvé a correrlo en un rato más ' +
     'tranquilo, o con un --tpm más bajo; retoma donde quedó, y no se anotó nada en contra de las cadenas.',
 };
+
+/**
+ * What each translated article calls itself, for the articles that mention
+ * it: "Boar" is "Jabalí" everywhere once its own article says so. A title
+ * that misses a fixed name itself ("Enfriador de fragua") is no example.
+ */
+export async function titleNames(db: Db, lang: string): Promise<Map<string, string>> {
+  const titles = await listTranslatedTitles(db, lang);
+  const names = new Map<string, string>();
+  for (const { title, translated } of titles) addTitle(names, title, translated);
+  return names;
+}
+
+function addTitle(names: Map<string, string>, title: string, translated: string): void {
+  if (!breaksFixedNames(title, translated)) names.set(title, nameFromTitle(title, translated));
+}
 
 export async function translateQueue(db: Db, run: QueueRun): Promise<QueueResult> {
   const log = run.log ?? ((line: string) => console.log(line));
@@ -143,6 +161,7 @@ export async function translateQueue(db: Db, run: QueueRun): Promise<QueueResult
   // the request after one, in the next round or the next article, still
   // waits before it asks, and still counts as the second (`Silence`).
   const silence = createSilence();
+  const names = await titleNames(db, run.lang);
 
   for (const entry of entries) {
     if (done >= run.limit) break;
@@ -164,7 +183,7 @@ export async function translateQueue(db: Db, run: QueueRun): Promise<QueueResult
       const chars = todo.reduce((n, i) => n + extraction.strings[i]!.length, 0);
       const batches = splitBatches(todo.map((i) => extraction.strings[i]!), run.batchSize);
       // At each batch's ceiling: no more than this, and in practice less.
-      const tokens = batches.reduce((n, { batch }) => n + estimateTokens(batch, run.lang), 0);
+      const tokens = batches.reduce((n, { batch }) => n + estimateTokens(batch, run.lang, names), 0);
       totals.strings += todo.length;
       totals.requests += batches.length;
       totals.tokens += tokens;
@@ -202,7 +221,10 @@ export async function translateQueue(db: Db, run: QueueRun): Promise<QueueResult
       }
 
       const started = Date.now();
-      const outcome = await translateInChunks(db, run, job, lease, pacer, silence);
+      const outcome = await translateInChunks(db, run, job, lease, pacer, silence, names);
+      // The articles after this one use its name too.
+      const title = outcome.memory.get(job.title);
+      if (title) addTitle(names, job.title, title);
       totals.requests += outcome.requests;
       totals.calls += outcome.calls;
       totals.tokens += outcome.tokens;
@@ -299,6 +321,7 @@ async function translateInChunks(
   lease: Acquired,
   pacer: Pacer,
   silence: Silence,
+  names: NameList,
 ) {
   let memory = lease.memory;
   let failures = lease.failures;
@@ -332,6 +355,7 @@ async function translateInChunks(
       concurrency: run.concurrency,
       pacer,
       silence,
+      names,
       noAnswerWaitMs: NO_ANSWER_WAIT_MS,
       ...run.translate,
     });
@@ -405,6 +429,7 @@ async function translateInChunks(
     published,
     lost,
     model,
+    memory,
     total,
     pending,
   };

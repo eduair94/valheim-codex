@@ -8,7 +8,8 @@ import type { ArticleDoc } from '@/lib/wiki/article-types';
 import { applyMemory, extractStrings } from '@/lib/wiki/translate';
 import { acquireLease, loadTranslationJob, resetMemoryTableState, saveTranslationWork } from '@/lib/wiki/translate-store';
 import type * as Provider from '@/lib/rag/provider';
-import { translateQueue, type QueueRun } from '../../scripts/translate-queue';
+import { fixNames } from '../../scripts/translate-names';
+import { titleNames, translateQueue, type QueueRun } from '../../scripts/translate-queue';
 import { createTestDb } from '../helpers/db';
 import { mockTranslator, refusal, unavailable } from '../helpers/mock-translator';
 
@@ -450,5 +451,152 @@ describe('translateQueue (pnpm translate:es)', () => {
 
     expect(mock.calls.map((c) => c.length)).toEqual([2, 2]);
     expect(saved).toEqual([0, 2]);
+  });
+});
+
+/** A finished translation, as a run before the fixed names left it. */
+async function seedTranslated(slug: string, texts: string[], translations: Record<string, string>): Promise<void> {
+  const key = await seed(slug, texts);
+  const job = (await loadTranslationJob(handle.db, slug, 'es'))!;
+  const applied = applyMemory(job.doc, job.title, new Map(Object.entries(translations)));
+  const lease = await acquireLease(handle.db, { pageKey: key, lang: 'es', holder: 'test' });
+  if (lease.kind !== 'acquired') throw new Error(`expected the lease, got ${lease.kind}`);
+  await saveTranslationWork(handle.db, {
+    pageKey: key,
+    lang: 'es',
+    lease: 'test',
+    release: true,
+    memory: applied.memory,
+    failures: new Map(),
+    pending: applied.pending,
+    publish: { title: applied.title, doc: applied.doc, model: 'test', version: job.version },
+  });
+}
+
+/** What `pnpm translate:es --fix-names` is run with, against a mock chain. */
+const fix = (mock: ReturnType<typeof mockTranslator>, extra: Partial<QueueRun> = {}) =>
+  fixNames(handle.db, { ...RUN, translate: { candidates: mock.candidates }, log: (line) => lines.push(line), ...extra });
+
+/** The prompt of every request, as it was sent. */
+function recordPrompts(mock: ReturnType<typeof mockTranslator>): string[] {
+  const prompts: string[] = [];
+  const model = mock.candidate.model as unknown as { doGenerate: (o: { prompt: unknown }) => Promise<unknown> };
+  const generate = model.doGenerate;
+  model.doGenerate = (options) => {
+    prompts.push(JSON.stringify(options.prompt));
+    return generate(options);
+  };
+  return prompts;
+}
+
+const memoryOf = async (slug: string) => Object.fromEntries((await loadTranslationJob(handle.db, slug, 'es'))!.memory ?? []);
+
+describe('fixNames (pnpm translate:es --fix-names)', () => {
+  const OLD = { boar: 'Jabalí', 'In the Mistlands.': 'En las Tierras nubladas.', 'Eats berries.': 'Come bayas.' };
+
+  it('asks again only for what misses a fixed name, and shows the result', async () => {
+    // One string never translated: the queue's work, left alone here.
+    await seedTranslated('boar', ['In the Mistlands.', 'Eats berries.', 'Still English.'], OLD);
+    await seedTranslated('fine', ['The Swamp.'], { fine: 'Bien', 'The Swamp.': 'El pantano.' });
+
+    const mock = mockTranslator(() => ['En las Tierras brumosas.']);
+    expect(await fix(mock)).toMatchObject({ articles: 1, strings: 1, kept: 0, stopped: null });
+
+    expect(mock.calls).toEqual([['In the Mistlands.']]);
+    expect(await memoryOf('boar')).toEqual({ ...OLD, 'In the Mistlands.': 'En las Tierras brumosas.' });
+    const page = await shown('boar');
+    expect(page).toMatchObject({ title: 'Jabalí', stale: false });
+    expect(JSON.stringify(page!.doc)).toContain('Tierras brumosas');
+    expect(JSON.stringify(page!.doc)).toContain('Still English.');
+    // Done: a second run finds nothing.
+    expect(await fix(mock)).toMatchObject({ articles: 0, strings: 0 });
+    expect(mock.calls).toHaveLength(1);
+  });
+
+  it('keeps the old text when the new one misses the name too, or never comes', async () => {
+    await seedTranslated('boar', ['In the Mistlands.', 'Eats berries.'], OLD);
+
+    expect(await fix(mockTranslator(() => ['En las Mistlands.']))).toMatchObject({ strings: 0, kept: 1, stopped: null });
+    expect(await memoryOf('boar')).toEqual(OLD);
+
+    const refusing = await fix(mockTranslator(() => refused(402, 'Out of credit')));
+    expect(refusing.stopped).toEqual({ slug: 'boar', reason: 'exhausted' });
+    expect(await memoryOf('boar')).toEqual(OLD);
+    expect(JSON.stringify((await shown('boar'))!.doc)).toContain('Tierras nubladas');
+  });
+
+  it('says what the other names in the string are, and adds no brackets', async () => {
+    const mention = 'A Boar in the Mistlands.';
+    await seedTranslated('Boar', ['An animal.'], { Boar: 'Jabalí', 'An animal.': 'Un animal.' });
+    await seedTranslated('mist', [mention, 'Fog.'], { mist: 'Niebla', [mention]: 'Un jabalí en la bruma.', 'Fog.': 'Niebla.' });
+
+    const mock = mockTranslator(() => ['Un jabalí (Boar) en las Tierras brumosas (Mistlands).']);
+    const prompts = recordPrompts(mock);
+    expect(await fix(mock)).toMatchObject({ strings: 1 });
+    expect(prompts[0]).toContain('- Boar: Jabalí\\n');
+    expect((await memoryOf('mist'))[mention]).toBe('Un jabalí en las Tierras brumosas.');
+  });
+
+  it('leaves an article a re-index changed to the queue', async () => {
+    await seedTranslated('boar', ['In the Mistlands.', 'Eats berries.'], OLD);
+    await handle.db.execute(sql`UPDATE articles SET updated_at = now() + interval '1 minute' WHERE slug = 'boar'`);
+
+    const mock = mockTranslator(() => ['En las Tierras brumosas.']);
+    expect(await fix(mock)).toMatchObject({ articles: 0, strings: 0 });
+    expect(mock.calls).toEqual([]);
+    expect(await shown('boar')).toMatchObject({ stale: true });
+    expect(await memoryOf('boar')).toEqual(OLD);
+  });
+
+  it('saves after every round, and lets the work of whoever took the article stand', async () => {
+    const texts = { 'In the Swamp.': 'En la marisma.', 'In the Mistlands.': 'En la niebla.' };
+    await seedTranslated('boar', Object.keys(texts), { boar: 'Jabalí', ...texts });
+
+    const mock = mockTranslator(async (strings, call) => {
+      if (call === 1) {
+        // The first round is stored by now; then someone else takes the article.
+        expect((await memoryOf('boar'))['In the Swamp.']).toBe('En el Pantano.');
+        await handle.db.execute(sql`UPDATE article_translation_memory SET lease_holder = 'site'`);
+      }
+      return strings.map((s) => (s.includes('Swamp') ? 'En el Pantano.' : 'En las Tierras brumosas.'));
+    });
+    expect(await fix(mock, { chunk: 1 })).toMatchObject({ articles: 1, strings: 1, kept: 1 });
+    expect((await memoryOf('boar'))['In the Mistlands.']).toBe('En la niebla.');
+    expect(lines.some((line) => line.includes('el sitio tomó el artículo'))).toBe(true);
+  });
+
+  it('writes and asks nothing in a dry run', async () => {
+    await seedTranslated('boar', ['In the Mistlands.', 'Eats berries.'], OLD);
+    const mock = mockTranslator();
+    expect(await fix(mock, { dryRun: true })).toMatchObject({ articles: 1, strings: 1 });
+    expect(mock.calls).toEqual([]);
+    expect(await memoryOf('boar')).toEqual(OLD);
+  });
+});
+
+describe('the names a queue run carries', () => {
+  it('takes no name from a title that misses a fixed one', async () => {
+    await seedTranslated('Forge Cooler', ['A.'], { 'Forge Cooler': 'Enfriador de fragua', 'A.': 'Á.' });
+    await seedTranslated('Forge Bellows', ['B.'], { 'Forge Bellows': 'Fuelles de forja', 'B.': 'Bé.' });
+    expect([...(await titleNames(handle.db, 'es'))]).toEqual([['Forge Bellows', 'Fuelles de forja']]);
+  });
+
+  it('takes no name from a title still in English, unless it stays that way', async () => {
+    await seedTranslated('Boar', ['A.', 'B.'], { 'A.': 'Á.', 'B.': 'Bé.' });
+    await seedTranslated('Hildir', ['C.'], { Hildir: 'Hildir', 'C.': 'Cé.' });
+    expect([...(await titleNames(handle.db, 'es'))]).toEqual([['Hildir', 'Hildir']]);
+  });
+
+  it('sends the titles already translated, the ones of this run included', async () => {
+    await seedTranslated('Boar', ['An animal.'], { Boar: 'Jabalí (Boar)', 'An animal.': 'Un animal.' });
+    await seed('Troll', ['Big.']);
+    await seed('Greydwarf', ['Fears a Troll and a Boar.']);
+
+    const mock = mockTranslator();
+    const prompts = recordPrompts(mock);
+    await run(mock, { slugs: ['Troll', 'Greydwarf'] });
+
+    expect(prompts[1]).toContain('- Boar: Jabalí\\n');
+    expect(prompts[1]).toContain('- Troll: ES:Troll\\n');
   });
 });
