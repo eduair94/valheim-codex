@@ -102,5 +102,8 @@ jobs:
       - name: Check retrieval quality
         env:
           DATABASE_URL: ${{ secrets.DATABASE_URL }}
+          # Any one model key is enough: a few of the golden questions are
+          # rewritten by a model before they are searched, as the chat does.
+          CLAUDE_CLI_API_KEY: ${{ secrets.CLAUDE_CLI_API_KEY }}
           GOOGLE_GENERATIVE_AI_API_KEY: ${{ secrets.GOOGLE_GENERATIVE_AI_API_KEY }}
         run: pnpm eval

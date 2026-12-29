@@ -66,7 +66,7 @@ describe('orderByCircuit', () => {
  * that uses it remembers to set one.
  */
 describe('the output ceiling on every call the operator’s chain makes', () => {
-  const KEYS = ['XAI_API_KEY', 'GOOGLE_GENERATIVE_AI_API_KEY', 'GROQ_API_KEY', 'CEREBRAS_API_KEY', 'OPENROUTER_API_KEY'] as const;
+  const KEYS = ['XAI_API_KEY', 'CLAUDE_CLI_API_KEY', 'GOOGLE_GENERATIVE_AI_API_KEY', 'GROQ_API_KEY', 'CEREBRAS_API_KEY', 'OPENROUTER_API_KEY'] as const;
   const saved = Object.fromEntries(KEYS.map((key) => [key, process.env[key]]));
 
   afterEach(() => {
@@ -86,6 +86,8 @@ describe('the output ceiling on every call the operator’s chain makes', () => 
     resetGeminiProvider();
     const requests: { name: string; body: string }[] = [];
     vi.stubGlobal('fetch', async (url: string | URL | Request, init?: RequestInit) => {
+      // The model list Claude's tier is read from; not a call to a model.
+      if (String(url).includes('/v1/models?')) return Response.json({ data: [] });
       requests.push({ name: String(url), body: typeof init?.body === 'string' ? init.body : '' });
       return Response.json({ error: { message: 'offline in tests', type: 'invalid_request_error', code: 400 } }, { status: 400 });
     });
@@ -101,12 +103,12 @@ describe('the output ceiling on every call the operator’s chain makes', () => 
   it('asks no provider for more than a rewrite needs when the rewrite sets no ceiling of its own', async () => {
     const requests = allProvidersOffline();
     const chain = rewriteCandidates();
-    expect(chain.map((c) => c.name.split('/')[0])).toEqual(['xai', 'google', 'groq', 'cerebras', 'openrouter']);
+    expect(chain.map((c) => c.name.split('/')[0])).toEqual(['xai', 'claude', 'google', 'groq', 'cerebras', 'openrouter']);
     for (const candidate of chain) {
       await generateText({ model: candidate.model, prompt: 'Question: ¿dónde hay cobre?', maxRetries: 0 }).catch(() => {});
     }
-    expect(requests).toHaveLength(5);
-    expect(requests.map((r) => ceilingOf(r.body))).toEqual(Array(5).fill(MAX_REWRITE_TOKENS));
+    expect(requests).toHaveLength(6);
+    expect(requests.map((r) => ceilingOf(r.body))).toEqual(Array(6).fill(MAX_REWRITE_TOKENS));
   });
 
   it('caps the answer at its own ceiling, and lets a call that sets one keep it', async () => {
@@ -118,6 +120,6 @@ describe('the output ceiling on every call the operator’s chain makes', () => 
     for (const candidate of rewriteCandidates()) {
       await generateText({ model: candidate.model, prompt: 'x', maxRetries: 0, maxOutputTokens: 1_234 }).catch(() => {});
     }
-    expect(requests.map((r) => ceilingOf(r.body))).toEqual([...Array(5).fill(MAX_ANSWER_TOKENS), ...Array(5).fill(1_234)]);
+    expect(requests.map((r) => ceilingOf(r.body))).toEqual([...Array(6).fill(MAX_ANSWER_TOKENS), ...Array(6).fill(1_234)]);
   });
 });

@@ -34,6 +34,7 @@
     "server:password": "tsx scripts/set-server-password.ts"
   },
   "dependencies": {
+    "@ai-sdk/anthropic": "^4.0.129",
     "@ai-sdk/cerebras": "^3.0.33",
     "@ai-sdk/google": "^4.0.47",
     "@ai-sdk/groq": "^4.0.29",

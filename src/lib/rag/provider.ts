@@ -4,9 +4,12 @@ import { createOpenRouter } from '@openrouter/ai-sdk-provider';
 import { createXai } from '@ai-sdk/xai';
 import { defaultSettingsMiddleware, wrapLanguageModel, type LanguageModel } from 'ai';
 import { isTripped } from './circuit';
+import { claude, claudeModelIds, resetClaudeProvider } from './claude';
 import { gemini, resolveApiKey as resolveGeminiKey } from './gemini';
 import {
   ANSWER_MODEL,
+  CLAUDE_ANSWER_MODEL,
+  CLAUDE_REWRITE_MODEL,
   GROK_ANSWER_MODEL,
   GROK_REWRITE_MODEL,
   GROQ_ANSWER_MODEL,
@@ -23,7 +26,7 @@ import {
 /**
  * The ordered list of models to try for one call.
  *
- * Grok first, Gemini behind it. Two providers rather than one because the
+ * Grok first, then Claude, Gemini behind them. Several providers rather than one because the
  * failure this app actually hits is a rate limit, not a bug: Gemini's free tier
  * allows this project's key 20 generate_content requests a day, and the answer
  * path spends two of them per question. A second provider turns "the app is
@@ -86,6 +89,7 @@ function capped(model: Parameters<typeof wrapLanguageModel>[0]['model'], maxOutp
 
 function candidates(
   grokModel: string,
+  claudeModel: string,
   geminiModel: string,
   groqModel: string,
   cerebrasModel: string,
@@ -96,6 +100,13 @@ function candidates(
 
   const x = xai();
   if (x) list.push({ name: `xai/${grokModel}`, model: capped(x(grokModel), maxOutputTokens) });
+
+  const cl = claude();
+  if (cl) {
+    for (const id of claudeModelIds(claudeModel)) {
+      list.push({ name: `claude/${id}`, model: capped(cl(id), maxOutputTokens) });
+    }
+  }
 
   if (resolveGeminiKey()) {
     list.push({ name: `google/${geminiModel}`, model: capped(gemini()(geminiModel), maxOutputTokens) });
@@ -112,8 +123,8 @@ function candidates(
 
   if (list.length === 0) {
     throw new Error(
-      'No model provider configured. Set one of XAI_API_KEY, GOOGLE_GENERATIVE_AI_API_KEY, ' +
-        'GROQ_API_KEY, CEREBRAS_API_KEY or OPENROUTER_API_KEY in the environment.',
+      'No model provider configured. Set one of XAI_API_KEY, CLAUDE_CLI_API_KEY, ' +
+        'GOOGLE_GENERATIVE_AI_API_KEY, GROQ_API_KEY, CEREBRAS_API_KEY or OPENROUTER_API_KEY in the environment.',
     );
   }
   return list;
@@ -146,6 +157,7 @@ export function answerCandidates(): Candidate[] {
   return orderByCircuit(
     candidates(
       GROK_ANSWER_MODEL,
+      CLAUDE_ANSWER_MODEL,
       ANSWER_MODEL,
       GROQ_ANSWER_MODEL,
       CEREBRAS_ANSWER_MODEL,
@@ -164,6 +176,7 @@ export function rewriteCandidates(): Candidate[] {
   return orderByCircuit(
     candidates(
       GROK_REWRITE_MODEL,
+      CLAUDE_REWRITE_MODEL,
       REWRITE_MODEL,
       GROQ_REWRITE_MODEL,
       CEREBRAS_REWRITE_MODEL,
@@ -179,4 +192,5 @@ export function resetProviders(): void {
   cachedOpenRouter = null;
   cachedGroq = null;
   cachedCerebras = null;
+  resetClaudeProvider();
 }

@@ -1,8 +1,8 @@
 /**
  * Model selection, per provider.
  *
- * Grok is tried first and Gemini second; see `provider.ts` for why there are
- * two. Every id is overridable so a key with different access, or a taste for
+ * Grok is tried first, then Claude, then Gemini; see `provider.ts` for why there
+ * are several. Every id is overridable so a key with different access, or a taste for
  * a larger model, needs no code change.
  *
  * ---
@@ -51,6 +51,19 @@ export const GROK_ANSWER_MODEL = process.env.GROK_ANSWER_MODEL ?? 'grok-4.20-non
 
 /** Rewrites a question into search queries. Mechanical, so the same fast model. */
 export const GROK_REWRITE_MODEL = process.env.GROK_REWRITE_MODEL ?? 'grok-4.20-non-reasoning';
+
+/*
+ * Claude, over the operator's subscription gateway (claude.ts).
+ *
+ * Tiers rather than ids: the newest model of the tier is used. A full id also
+ * works, and pins it.
+ */
+
+/** Generates the grounded answer. */
+export const CLAUDE_ANSWER_MODEL = process.env.CLAUDE_ANSWER_MODEL ?? 'sonnet';
+
+/** Rewrites a question into search queries. Mechanical, so the small, fast tier. */
+export const CLAUDE_REWRITE_MODEL = process.env.CLAUDE_REWRITE_MODEL ?? 'haiku';
 
 /*
  * OpenRouter — one key, every model, priced per token.
