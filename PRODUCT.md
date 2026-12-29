@@ -123,7 +123,7 @@ No surface is a marketing page: the home is the search itself (`src/app/wiki/pag
 - Spanish translations are made by a model when an article is viewed, labeled "Traducción automática", under a small
   daily public cap (30 by default) [overhaul §2].
 - The guide has 54 checkboxes saved on the device [crafting §3].
-- The chat runs hybrid retrieval, falls through five model providers, links citations to in-app articles, and offers
+- The chat runs hybrid retrieval, falls through six model providers, links citations to in-app articles, and offers
   three sign-in methods with per-identity quotas (password: 40 questions per 10 minutes per address and 2,000 a day;
   guests: 6 a minute and 150 a day).
 - Installable PWA; visited pages, their images and the title index work offline (`public/sw.js`, up to 60 saved pages).

@@ -186,21 +186,23 @@ Two details in the full-text half carry a lot of the quality:
 
 ### Models
 
-Five providers, tried in order, because the failure this app actually hits is
+Six providers, tried in order, because the failure this app actually hits is
 not a bug — it is a provider being out of budget. Each is optional; one with no
 key configured is left out of the chain rather than tried and failed.
 
 | Order | Provider | Default model | Free tier, measured |
 | --- | --- | --- | --- |
 | 1 | xAI | `grok-4.20-non-reasoning` | none — needs credit on the team |
-| 2 | Google | `gemini-2.5-flash-lite` | 20 requests/minute + a daily cap |
-| 3 | Groq | `openai/gpt-oss-120b` | 200,000 tokens/day, ~50 questions |
-| 4 | Cerebras | `gpt-oss-120b` | none on the account tested |
-| 5 | OpenRouter | `x-ai/grok-4.3` | unusable, see below |
+| 2 | Claude, over the operator's gateway | newest `haiku` (rewrites), `sonnet` (answers) | the operator's subscription |
+| 3 | Google | `gemini-2.5-flash-lite` | 20 requests/minute + a daily cap |
+| 4 | Groq | `openai/gpt-oss-120b` | 200,000 tokens/day, ~50 questions |
+| 5 | Cerebras | `gpt-oss-120b` | none on the account tested |
+| 6 | OpenRouter | `x-ai/grok-4.3` | unusable, see below |
 
-Every id is overridable: `GROK_ANSWER_MODEL`, `GEMINI_ANSWER_MODEL`,
+Every id is overridable: `GROK_ANSWER_MODEL`, `CLAUDE_ANSWER_MODEL`, `GEMINI_ANSWER_MODEL`,
 `GROQ_ANSWER_MODEL`, `CEREBRAS_ANSWER_MODEL`, `OPENROUTER_ANSWER_MODEL`, and
-the matching `*_REWRITE_MODEL`.
+the matching `*_REWRITE_MODEL`. Claude takes a tier or a full id, and is on only
+with `CLAUDE_CLI_API_KEY` (`src/lib/rag/claude.ts`).
 
 Gemini and Groq are worth having together because their limits have different
 shapes: Gemini refuses in bursts and recovers within the minute, Groq is steady
