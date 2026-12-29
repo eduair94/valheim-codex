@@ -1,5 +1,4 @@
 import { createAnthropic, type AnthropicProvider } from '@ai-sdk/anthropic';
-import { wrapLanguageModel, type LanguageModelMiddleware } from 'ai';
 import { logWarn } from '@/lib/log';
 
 /**
@@ -82,27 +81,6 @@ export function claude(): AnthropicProvider | null {
   }
   cached ??= createAnthropic({ apiKey, baseURL: BASE_URL });
   return cached;
-}
-
-/**
- * What the current models need and this version of the SDK, older than them,
- * does not know. They refuse a `temperature` with a 400, so it is dropped; and
- * they take a JSON schema natively, where the SDK would force a tool call on a
- * model it has never heard of.
- */
-const currentModels: LanguageModelMiddleware = {
-  transformParams: async ({ params }) => ({
-    ...params,
-    temperature: undefined,
-    providerOptions: {
-      ...params.providerOptions,
-      anthropic: { structuredOutputMode: 'outputFormat', ...params.providerOptions?.anthropic },
-    },
-  }),
-};
-
-export function forClaude(model: ReturnType<AnthropicProvider>): ReturnType<typeof wrapLanguageModel> {
-  return wrapLanguageModel({ model, middleware: currentModels });
 }
 
 /** Test-only: forget the memoised provider and the model list. */

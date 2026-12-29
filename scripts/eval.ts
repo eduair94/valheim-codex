@@ -277,11 +277,17 @@ const norm = (s: string): string => s.toLowerCase().replace(/[_\s]+/g, ' ').trim
 const paceMs = Number(values['pace-ms']);
 const pace = (ms: number): Promise<void> => new Promise((r) => setTimeout(r, ms));
 let lastRewriteAt = 0;
+/** Rewrites asked for, and those no provider answered: `rewriteQueries` hands the question back as it was. */
+let asked = 0;
+let unanswered = 0;
 async function pacedRewrite(question: string): Promise<string[]> {
   const wait = lastRewriteAt + paceMs - Date.now();
   if (wait > 0) await pace(wait);
   lastRewriteAt = Date.now();
-  return rewriteQueries({ question });
+  const queries = await rewriteQueries({ question });
+  asked += 1;
+  if (queries.length === 1 && queries[0] === question.trim()) unanswered += 1;
+  return queries;
 }
 
 async function runGolden(cases: GoldenCase[]): Promise<boolean> {
@@ -335,7 +341,7 @@ async function runGolden(cases: GoldenCase[]): Promise<boolean> {
 
   console.log(`
 recall@${k}   ${(recall * 100).toFixed(1)}%  (${hits}/${cases.length})
-MRR         ${mrr.toFixed(3)}${mode === 'off' ? '' : `\nrewritten   ${rewritten}/${cases.length}`}
+MRR         ${mrr.toFixed(3)}${mode === 'off' ? '' : `\nrewritten   ${rewritten}/${cases.length}, ${unanswered} of them left as asked`}
 elapsed     ${((Date.now() - startedAt) / 1000).toFixed(1)}s`);
 
   if (misses.length > 0) {
@@ -345,6 +351,12 @@ elapsed     ${((Date.now() - startedAt) / 1000).toFixed(1)}s`);
       console.log(`    wanted: ${m.expect.join(' | ')}`);
       console.log(`    got:    ${m.got.join(', ') || '(nothing)'}`);
     }
+  }
+
+  // Green without a model having answered once would measure the fallback only.
+  if (asked > 0 && unanswered === asked) {
+    console.error('\nNo provider answered a single rewrite; check the model keys.');
+    return false;
   }
 
   // A regression below this line is a real quality drop, so CI should notice.
