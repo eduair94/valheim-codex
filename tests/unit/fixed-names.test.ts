@@ -81,6 +81,8 @@ describe('withoutNewGlosses', () => {
     const again = 'En las Tierras brumosas (Mistlands) (level 2) (nota)';
     expect(withoutNewGlosses(english, again, 'En las Mistlands')).toBe('En las Tierras brumosas (level 2) (nota)');
     expect(withoutNewGlosses(english, again, 'En la Niebla (Mistlands)')).toBe(again);
+    // Not a gloss, whatever its capitals: the English has it in brackets too.
+    expect(withoutNewGlosses('Forge (Total)', 'Forja (total)', 'Fragua (Total)')).toBe('Forja (total)');
   });
 });
 

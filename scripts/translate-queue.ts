@@ -1,5 +1,5 @@
 import type { Db } from '../src/lib/db/create-db';
-import { nameFromTitle, type NameList } from '../src/lib/wiki/fixed-names';
+import { breaksFixedNames, nameFromTitle, type NameList } from '../src/lib/wiki/fixed-names';
 import {
   applyMemory,
   captionsOf,
@@ -121,11 +121,18 @@ export const STOPPED: Record<StopReason, (slug: string) => string> = {
 
 /**
  * What each translated article calls itself, for the articles that mention
- * it: "Boar" is "Jabalí" everywhere once its own article says so.
+ * it: "Boar" is "Jabalí" everywhere once its own article says so. A title
+ * that misses a fixed name itself ("Enfriador de fragua") is no example.
  */
 export async function titleNames(db: Db, lang: string): Promise<Map<string, string>> {
   const titles = await listTranslatedTitles(db, lang);
-  return new Map(titles.map(({ title, translated }) => [title, nameFromTitle(title, translated)]));
+  const names = new Map<string, string>();
+  for (const { title, translated } of titles) addTitle(names, title, translated);
+  return names;
+}
+
+function addTitle(names: Map<string, string>, title: string, translated: string): void {
+  if (!breaksFixedNames(title, translated)) names.set(title, nameFromTitle(title, translated));
 }
 
 export async function translateQueue(db: Db, run: QueueRun): Promise<QueueResult> {
@@ -217,7 +224,7 @@ export async function translateQueue(db: Db, run: QueueRun): Promise<QueueResult
       const outcome = await translateInChunks(db, run, job, lease, pacer, silence, names);
       // The articles after this one use its name too.
       const title = outcome.memory.get(job.title);
-      if (title) names.set(job.title, nameFromTitle(job.title, title));
+      if (title) addTitle(names, job.title, title);
       totals.requests += outcome.requests;
       totals.calls += outcome.calls;
       totals.tokens += outcome.tokens;

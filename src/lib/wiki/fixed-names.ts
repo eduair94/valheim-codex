@@ -126,8 +126,8 @@ export function offListStrings(memory: TranslationMemory): Set<string> {
  */
 export function withoutNewGlosses(english: string, translation: string, old: string): string {
   return translation.replace(/ \(([^()]+)\)/g, (gloss, inside: string) => {
-    const isName = english.toLowerCase().includes(inside.toLowerCase());
-    return isName && !english.includes(gloss.trim()) && !old.includes(gloss.trim()) ? '' : gloss;
+    const has = (text: string, part: string): boolean => text.toLowerCase().includes(part.toLowerCase());
+    return has(english, inside) && !has(english, `(${inside})`) && !has(old, `(${inside})`) ? '' : gloss;
   });
 }
 

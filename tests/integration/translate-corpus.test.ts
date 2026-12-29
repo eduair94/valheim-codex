@@ -575,6 +575,12 @@ describe('fixNames (pnpm translate:es --fix-names)', () => {
 });
 
 describe('the names a queue run carries', () => {
+  it('takes no name from a title that misses a fixed one', async () => {
+    await seedTranslated('Forge Cooler', ['A.'], { 'Forge Cooler': 'Enfriador de fragua', 'A.': 'Á.' });
+    await seedTranslated('Forge Bellows', ['B.'], { 'Forge Bellows': 'Fuelles de forja', 'B.': 'Bé.' });
+    expect([...(await titleNames(handle.db, 'es'))]).toEqual([['Forge Bellows', 'Fuelles de forja']]);
+  });
+
   it('takes no name from a title still in English, unless it stays that way', async () => {
     await seedTranslated('Boar', ['A.', 'B.'], { 'A.': 'Á.', 'B.': 'Bé.' });
     await seedTranslated('Hildir', ['C.'], { Hildir: 'Hildir', 'C.': 'Cé.' });
