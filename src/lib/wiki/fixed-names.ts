@@ -19,12 +19,13 @@ import type { TranslationMemory } from './translate';
 /** English name → the Spanish one to use. */
 export type NameList = ReadonlyMap<string, string>;
 
-/** In the vocabulary, but ordinary words in a sentence, or a label rather than the name of a thing. */
+/** In the vocabulary, but ordinary words in a sentence, a label rather than a name, or the plural of another entry. */
 const NOT_NAMES = new Set([
   'Console',
   'Crafting',
   'Hammer',
   'Meadows and Plains',
+  'Mountains',
   'n/a',
   'Player crafting menu',
   'Rivers',
@@ -61,7 +62,7 @@ const FIXED: readonly Name[] = vocabulary()
         .split(' ')
         .map((word) => escaped(word.replace(/s$/, '')))
         .join('(?:e?s)? '),
-      '',
+      'g',
     ),
   }))
   // "Black forge" before "Forge", which it contains.
@@ -99,13 +100,17 @@ export function namesIn(batch: readonly string[], lang: string, known?: NameList
 
 /** Whether a translation leaves out the fixed name of a biome or a station its English uses. */
 export function breaksFixedNames(english: string, translation: string): boolean {
-  const spanish = plain(translation);
+  let spanish = plain(translation);
   let text = english;
   return FIXED.some(({ used, accepted }) => {
     const rest = text.replace(used, TAKEN);
     if (rest === text) return false;
     text = rest;
-    return !accepted.test(spanish);
+    // Taken out on both sides: "Forja negra" does not answer for "Forge".
+    const left = spanish.replace(accepted, TAKEN);
+    if (left === spanish) return true;
+    spanish = left;
+    return false;
   });
 }
 

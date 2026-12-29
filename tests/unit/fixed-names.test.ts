@@ -4,8 +4,8 @@ import { breaksFixedNames, nameFromTitle, namesIn, offListStrings } from '@/lib/
 describe('namesIn', () => {
   it('lists the biomes and stations a batch mentions, and only those', () => {
     expect(namesIn(['Found in the Mistlands.', 'Crafted at a workbench'], 'es')).toEqual([
-      ['Workbench', 'Banco de trabajo'],
       ['Mistlands', 'Tierras brumosas'],
+      ['Workbench', 'Banco de trabajo'],
     ]);
     expect(namesIn(['Damage', '20'], 'es')).toEqual([]);
   });
@@ -55,6 +55,8 @@ describe('breaksFixedNames', () => {
     ['The Mistlands', 'Las tierras brumosas (Mistlands)'],
     ['Black Forests', 'Bosques negros'],
     ['Blast furnaces', 'Altos hornos'],
+    ['Mountain, one of the Mountains', 'Montaña, una de las montañas'],
+    ['Black forge and Forge', 'Forja negra y forja'],
     ['Meadows', 'Pradera'],
     ['Deep North and Mountain', 'Norte Profundo y montanas'],
     ['You can forge a sword', 'Podés fabricar una espada'],
