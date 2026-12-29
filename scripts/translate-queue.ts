@@ -101,8 +101,8 @@ const NO_ANSWER_WAIT_MS = 60_000;
 /** Why a run stopped, for the person who has to decide what to do next. */
 const STOPPED: Record<StopReason, (slug: string) => string> = {
   exhausted: (slug) =>
-    `Se detuvo en "${slug}": ningún proveedor tenía presupuesto.\n` +
-    'Volvé a correrlo cuando los cupos se renueven; retoma donde quedó, cadena por cadena.',
+    `Se detuvo en "${slug}": ningún proveedor tenía presupuesto, o ninguno aceptó su clave.\n` +
+    'Si las claves están bien, volvé a correrlo cuando los cupos se renueven; retoma donde quedó, cadena por cadena.',
   idle: (slug) =>
     `Se detuvo en "${slug}": ${MAX_IDLE_ARTICLES} artículos seguidos con cadenas nuevas y ninguna traducida.\n` +
     'Los proveedores responden, pero nada de lo que devuelven sirve: revisá el modelo y lo que contesta.',
@@ -183,11 +183,10 @@ export async function translateQueue(db: Db, run: QueueRun): Promise<QueueResult
       continue;
     }
     if (lease.kind === 'unavailable') {
-      log(
-        '\nNo se puede escribir article_translation_memory, y sin ella no se guarda nada a medias.\n' +
+      throw new Error(
+        'No se puede escribir article_translation_memory, y sin ella no se guarda nada a medias.\n' +
           'Corré `pnpm db:migrate` (aplica drizzle/0009) con la credencial del dueño y volvé a intentar.',
       );
-      break;
     }
 
     try {

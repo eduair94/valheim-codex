@@ -32,6 +32,9 @@ concurrency:
   # Two ingests writing the same database would fight over every page.
   group: ingest
   cancel-in-progress: false
+  # A waiting run keeps its turn: by default a newer one in the group, such as
+  # a translation (translate.yml), would cancel it.
+  queue: max
 
 jobs:
   ingest:

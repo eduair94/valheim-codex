@@ -1,0 +1,83 @@
+name: Translate wiki
+
+# Runs `pnpm translate:es` with the secrets the ingest already uses, so nobody
+# needs the production database's credential on their own machine. Only by hand:
+# which articles are worth translating, and when, is a person's choice.
+on:
+  workflow_dispatch:
+    inputs:
+      slugs:
+        description: Articles to translate, separated by commas, in this order (empty = the whole queue, smallest first)
+        required: false
+        default: ''
+      limit:
+        description: At most this many articles (empty or 0 = no limit)
+        required: false
+        default: ''
+      tpm:
+        # The script's own default, 4,000, leaves half of Groq's minute to the
+        # site's chat. This job has no Groq key, so it has nothing to share.
+        description: Tokens a minute it may spend (0 = no budget, one request at a time)
+        required: false
+        default: '0'
+      dry_run:
+        description: Only say what it would send; no model is called and nothing is written
+        type: boolean
+        required: false
+        default: true
+
+# The job only reads the repository; the database is reached with its own secret.
+permissions:
+  contents: read
+
+concurrency:
+  # The ingest's own group: re-indexing an article while its translation is
+  # being written would make that translation stale the moment it is saved.
+  group: ingest
+  cancel-in-progress: false
+  # Every waiting run keeps its turn. By default a newer one cancels it, and
+  # a second translation would drop the weekly ingest queued behind the first.
+  queue: max
+
+jobs:
+  translate:
+    runs-on: ubuntu-latest
+    # Work is saved after every round of requests, so a run cut here loses only
+    # the requests in flight and the next one resumes.
+    timeout-minutes: 90
+
+    # Actions are pinned to full commit SHAs for the reason ingest.yml gives.
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: pnpm/action-setup@ea17c68df8912ef543352723c149a84f56e3d413 # v6.1.0
+
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: 22
+          cache: pnpm
+
+      - run: pnpm install --frozen-lockfile
+
+      - name: Translate
+        env:
+          DATABASE_URL: ${{ secrets.DATABASE_URL }}
+          CLAUDE_CLI_API_KEY: ${{ secrets.CLAUDE_CLI_API_KEY }}
+          GOOGLE_GENERATIVE_AI_API_KEY: ${{ secrets.GOOGLE_GENERATIVE_AI_API_KEY }}
+          # Inputs reach the shell as environment variables, never as text
+          # spliced into the script. And the script is started with `pnpm exec`:
+          # `pnpm translate:es` builds a second shell command line out of its
+          # arguments, where a `$(…)` in one of them would run.
+          SLUGS: ${{ inputs.slugs }}
+          LIMIT: ${{ inputs.limit }}
+          TPM: ${{ inputs.tpm }}
+          DRY_RUN: ${{ inputs.dry_run }}
+        run: |
+          args=(--neon)
+          if [ -n "$SLUGS" ]; then args+=("--slugs=$SLUGS"); fi
+          if [ -n "$LIMIT" ]; then args+=("--limit=$LIMIT"); fi
+          if [ -n "$TPM" ]; then args+=("--tpm=$TPM"); fi
+          if [ "$DRY_RUN" != "false" ]; then args+=(--dry-run); fi
+          pnpm exec tsx scripts/translate-corpus.ts "${args[@]}"
